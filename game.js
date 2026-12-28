@@ -235,7 +235,7 @@
       radius: 15,
       interactRadius: 56,
       linkedLaserId: "gate-1",
-      duration: 5.0,
+      duration: 8.0,
       remaining: 0,
       cooldown: 0,
       activated: false,
@@ -395,22 +395,22 @@
         break;
 
       case GAME_STATES.LEVEL_COMPLETE:
-        state.status = "Exit reached — sector clear!";
+        state.status = "Level 1 complete — exit reached!";
         showOverlay(
           "SECTOR CLEARED",
-          "LEVEL COMPLETE",
-          `Cleared in ${formatTime(state.elapsedSeconds)}. Score: ${state.score}.`,
-          "Play Again"
+          "LEVEL 1 COMPLETE",
+          `Great run! Cleared in ${formatTime(state.elapsedSeconds)} with score ${state.score}.`,
+          "Continue"
         );
         break;
 
       case GAME_STATES.GAME_OVER:
-        state.status = "Laser tripped — mission failed";
+        state.status = "Laser gate hit — press Retry";
         showOverlay(
-          "SECURITY BREACH",
-          "GAME OVER",
-          "You crossed an active laser beam. Try again from the start.",
-          "Try Again"
+          "BEAM TRIGGERED",
+          "TRY AGAIN",
+          "You stepped into the active laser gate. Press E at the cyan switch first to disable it.",
+          "Retry"
         );
         break;
     }
@@ -464,9 +464,15 @@
 
     for (const emitter of EMITTERS) {
       if (isLaserDisabledBySwitch(emitter.id)) {
-        emitter.state = "off";
+        const sw = SWITCHES.find((s) => s.linkedLaserId === emitter.id && s.activated);
+        if (sw && sw.remaining <= 2.0) {
+          emitter.state = "warning";
+          emitter.warningProgress = 1 - sw.remaining / 2.0;
+        } else {
+          emitter.state = "off";
+          emitter.warningProgress = 0;
+        }
         emitter.active = false;
-        emitter.warningProgress = 0;
         continue;
       }
 
@@ -579,7 +585,7 @@
   function checkGameplayCollisions() {
     if (state.mode !== GAME_STATES.PLAYING) return;
 
-    if (collidesWithActiveLaser(player.x, player.y, player.radius - 2)) {
+    if (collidesWithActiveLaser(player.x, player.y, player.radius - 4)) {
       setGameState(GAME_STATES.GAME_OVER);
       return;
     }
