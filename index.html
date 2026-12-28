@@ -7,9 +7,52 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <main id="game-container" aria-label="Game container">
-    <canvas id="game-canvas" aria-label="Game canvas"></canvas>
+  <main id="game-shell" aria-label="Laser Hall game">
+    <header id="hud" aria-label="Game status">
+      <div class="hud-group">
+        <div class="hud-item">
+          <span class="hud-label">LEVEL</span>
+          <span id="hud-level" class="hud-value">01</span>
+        </div>
+        <div class="hud-item hud-objective">
+          <span class="hud-label">OBJECTIVE</span>
+          <span id="hud-objective" class="hud-value">Reach the Exit</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-center">
+        <span id="hud-status" class="hud-status">Press Start to enter the hall</span>
+      </div>
+
+      <div class="hud-group">
+        <div class="hud-item">
+          <span class="hud-label">TIME</span>
+          <span id="hud-timer" class="hud-value">00:00</span>
+        </div>
+        <div class="hud-item">
+          <span class="hud-label">SCORE</span>
+          <span id="hud-score" class="hud-value">0000</span>
+        </div>
+        <button id="restart-btn" type="button" class="btn-restart" aria-label="Restart level">
+          Restart
+        </button>
+      </div>
+    </header>
+
+    <section id="canvas-stage" aria-label="Game canvas area">
+      <canvas id="game-canvas" aria-label="Laser Hall playfield"></canvas>
+
+      <div id="start-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="title-heading">
+        <div class="overlay-card">
+          <p class="overlay-kicker">STEALTH LAB PROTOCOL</p>
+          <h1 id="title-heading" class="overlay-title">LASER HALL</h1>
+          <p class="overlay-subtitle">Evade the beams. Slip through the shadows. Reach the exit.</p>
+          <button id="start-btn" type="button" class="btn-start">Start Mission</button>
+        </div>
+      </div>
+    </section>
   </main>
+
   <script src="game.js"></script>
 </body>
 </html>

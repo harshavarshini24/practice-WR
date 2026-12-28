@@ -1,11 +1,18 @@
 (() => {
   "use strict";
 
-  const container = document.getElementById("game-container");
   const canvas = document.getElementById("game-canvas");
+  const hudLevel = document.getElementById("hud-level");
+  const hudObjective = document.getElementById("hud-objective");
+  const hudTimer = document.getElementById("hud-timer");
+  const hudScore = document.getElementById("hud-score");
+  const hudStatus = document.getElementById("hud-status");
+  const startOverlay = document.getElementById("start-overlay");
+  const startBtn = document.getElementById("start-btn");
+  const restartBtn = document.getElementById("restart-btn");
 
-  if (!container || !canvas) {
-    console.error("Required game container or canvas element is missing.");
+  if (!canvas || !hudLevel || !hudObjective || !hudTimer || !hudScore || !hudStatus || !startOverlay || !startBtn || !restartBtn) {
+    console.error("One or more required Laser Hall UI elements are missing.");
     return;
   }
 
@@ -15,7 +22,7 @@
     return;
   }
 
-  // Virtual resolution for crisp, consistent layout at any screen size
+  // Fixed virtual resolution so gameplay coordinates never stretch
   const WORLD_W = 1280;
   const WORLD_H = 720;
   const GRID_SIZE = 40;
@@ -30,14 +37,22 @@
     wallEdge: "rgba(0, 240, 255, 0.42)",
     wallShadow: "rgba(2, 6, 18, 0.65)",
     cyan: "#00f0ff",
-    cyanSoft: "rgba(0, 240, 255, 0.25)",
     magenta: "#ff2a85",
-    magentaSoft: "rgba(255, 42, 133, 0.28)",
     exitCore: "#a5f3fc",
     textMuted: "rgba(186, 230, 253, 0.65)",
   };
 
-  // Static architectural layout to establish the visual direction
+  const state = {
+    level: 1,
+    objective: "Reach the Exit",
+    elapsedSeconds: 0,
+    score: 0,
+    status: "Press Start to enter the hall",
+    started: false,
+  };
+
+  let timerId = null;
+
   const WALLS = [
     // Perimeter walls
     { x: 0, y: 0, w: WORLD_W, h: 36 },
@@ -53,13 +68,12 @@
     { x: 800, y: 460, w: 36, h: 224 },
   ];
 
-  // Static emitter nodes and beams for visual preview
   const EMITTERS = [
-    { x: 276, y: 120, targetX: 520, targetY: 120, color: COLORS.magenta, dir: "right" },
-    { x: 276, y: 560, targetX: 520, targetY: 560, color: COLORS.magenta, dir: "right" },
-    { x: 560, y: 360, targetX: 800, targetY: 360, color: COLORS.cyan, dir: "right" },
-    { x: 836, y: 180, targetX: 1080, targetY: 180, color: COLORS.magenta, dir: "right" },
-    { x: 836, y: 540, targetX: 1080, targetY: 540, color: COLORS.cyan, dir: "right" },
+    { x: 276, y: 120, targetX: 520, targetY: 120, color: COLORS.magenta },
+    { x: 276, y: 560, targetX: 520, targetY: 560, color: COLORS.magenta },
+    { x: 560, y: 360, targetX: 800, targetY: 360, color: COLORS.cyan },
+    { x: 836, y: 180, targetX: 1080, targetY: 180, color: COLORS.magenta },
+    { x: 836, y: 540, targetX: 1080, targetY: 540, color: COLORS.cyan },
   ];
 
   const EXIT = {
@@ -68,6 +82,58 @@
     w: 80,
     h: 140,
   };
+
+  function formatTime(totalSeconds) {
+    const mins = Math.floor(totalSeconds / 60);
+    const secs = Math.floor(totalSeconds % 60);
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+
+  function updateHUD() {
+    hudLevel.textContent = String(state.level).padStart(2, "0");
+    hudObjective.textContent = state.objective;
+    hudTimer.textContent = formatTime(state.elapsedSeconds);
+    hudScore.textContent = String(state.score).padStart(4, "0");
+    hudStatus.textContent = state.status;
+  }
+
+  function stopTimer() {
+    if (timerId !== null) {
+      window.clearInterval(timerId);
+      timerId = null;
+    }
+  }
+
+  function startTimer() {
+    stopTimer();
+    timerId = window.setInterval(() => {
+      state.elapsedSeconds += 1;
+      updateHUD();
+    }, 1000);
+  }
+
+  function startGame() {
+    state.started = true;
+    state.elapsedSeconds = 0;
+    state.status = "Infiltration active";
+    startOverlay.classList.add("hidden");
+    updateHUD();
+    startTimer();
+  }
+
+  function restartGame() {
+    stopTimer();
+    state.elapsedSeconds = 0;
+    state.score = 0;
+    if (state.started) {
+      state.status = "Level reset — ready";
+      startTimer();
+    } else {
+      state.status = "Press Start to enter the hall";
+    }
+    updateHUD();
+    renderScene();
+  }
 
   function resizeCanvas() {
     const rect = canvas.getBoundingClientRect();
@@ -134,14 +200,12 @@
 
     ctx.save();
 
-    // Soft ambient glow on the floor
     const floorGlow = ctx.createRadialGradient(cx, cy, 10, cx, cy, 110);
     floorGlow.addColorStop(0, "rgba(0, 240, 255, 0.28)");
     floorGlow.addColorStop(1, "rgba(0, 240, 255, 0)");
     ctx.fillStyle = floorGlow;
     ctx.fillRect(cx - 110, cy - 110, 220, 220);
 
-    // Exit frame
     ctx.fillStyle = "rgba(0, 240, 255, 0.12)";
     ctx.fillRect(x, y, w, h);
 
@@ -151,7 +215,6 @@
     ctx.shadowBlur = 18;
     ctx.strokeRect(x, y, w, h);
 
-    // Inner chevrons pointing into the exit
     ctx.shadowBlur = 10;
     ctx.lineWidth = 2.5;
     ctx.strokeStyle = COLORS.exitCore;
@@ -164,12 +227,10 @@
       ctx.stroke();
     }
 
-    // Readable label
     ctx.shadowBlur = 0;
     ctx.fillStyle = COLORS.cyan;
     ctx.font = "600 13px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
-    ctx.letterSpacing = "3px";
     ctx.fillText("EXIT", cx, y - 12);
 
     ctx.restore();
@@ -179,19 +240,15 @@
     ctx.save();
 
     for (const wall of WALLS) {
-      // Ground drop shadow
       ctx.fillStyle = COLORS.wallShadow;
       ctx.fillRect(wall.x + 6, wall.y + 8, wall.w, wall.h);
 
-      // Main wall body
       ctx.fillStyle = COLORS.wallFill;
       ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
 
-      // Subtle top bevel for depth
       ctx.fillStyle = COLORS.wallTop;
       ctx.fillRect(wall.x + 2, wall.y + 2, Math.max(0, wall.w - 4), 6);
 
-      // Crisp cyan rim edge
       ctx.strokeStyle = COLORS.wallEdge;
       ctx.lineWidth = 1.5;
       ctx.strokeRect(wall.x + 0.75, wall.y + 0.75, wall.w - 1.5, wall.h - 1.5);
@@ -206,7 +263,6 @@
     for (const emitter of EMITTERS) {
       const { x, y, targetX, targetY, color } = emitter;
 
-      // Outer laser glow
       ctx.strokeStyle = color;
       ctx.globalAlpha = 0.28;
       ctx.lineWidth = 10;
@@ -217,7 +273,6 @@
       ctx.lineTo(targetX, targetY);
       ctx.stroke();
 
-      // Core laser beam
       ctx.globalAlpha = 0.95;
       ctx.lineWidth = 2.5;
       ctx.shadowBlur = 10;
@@ -227,7 +282,6 @@
       ctx.lineTo(targetX, targetY);
       ctx.stroke();
 
-      // Emitter housing
       ctx.globalAlpha = 1;
       ctx.shadowBlur = 0;
       ctx.fillStyle = "#0b1933";
@@ -238,7 +292,6 @@
       ctx.fill();
       ctx.stroke();
 
-      // Glowing lens core
       ctx.fillStyle = color;
       ctx.shadowColor = color;
       ctx.shadowBlur = 14;
@@ -246,7 +299,6 @@
       ctx.arc(x, y, 4.5, 0, Math.PI * 2);
       ctx.fill();
 
-      // Terminal impact dot
       ctx.beginPath();
       ctx.arc(targetX, targetY, 3.5, 0, Math.PI * 2);
       ctx.fill();
@@ -275,15 +327,6 @@
     ctx.restore();
   }
 
-  function drawTitleStamp() {
-    ctx.save();
-    ctx.fillStyle = "rgba(0, 240, 255, 0.75)";
-    ctx.font = "700 14px system-ui, -apple-system, sans-serif";
-    ctx.textAlign = "left";
-    ctx.fillText("LASER HALL", 56, 23);
-    ctx.restore();
-  }
-
   function renderScene() {
     drawBackground();
     drawGrid();
@@ -291,9 +334,12 @@
     drawStartMarker();
     drawWalls();
     drawEmitters();
-    drawTitleStamp();
   }
 
+  startBtn.addEventListener("click", startGame);
+  restartBtn.addEventListener("click", restartGame);
   window.addEventListener("resize", resizeCanvas);
+
+  updateHUD();
   resizeCanvas();
 })();
