@@ -779,6 +779,9 @@
 
   function setGameState(nextMode) {
     state.mode = nextMode;
+    if (nextMode !== GAME_STATES.PLAYING) {
+      keys.clear();
+    }
 
     switch (nextMode) {
       case GAME_STATES.TITLE:
