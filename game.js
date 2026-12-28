@@ -194,61 +194,132 @@
   let animTime = 0;
   let lastDisplayedSecond = -1;
 
-  const WALLS = [
-    // Perimeter walls
+  const PERIMETER_WALLS = [
     { x: 0, y: 0, w: WORLD_W, h: 36 },
     { x: 0, y: WORLD_H - 36, w: WORLD_W, h: 36 },
     { x: 0, y: 0, w: 36, h: WORLD_H },
     { x: WORLD_W - 36, y: 0, w: 36, h: WORLD_H },
-
-    // Static obstacle in the training room
-    { x: 330, y: 240, w: 60, h: 240 },
-
-    // Divider wall framing the single laser gate doorway
-    { x: 782, y: 36, w: 36, h: 204 },
-    { x: 782, y: 480, w: 36, h: 204 },
   ];
 
-  const EMITTERS = [
+  const LEVEL_DEFS = [
     {
-      id: "gate-1",
-      x: 800,
-      y: 240,
-      targetX: 800,
-      targetY: 480,
-      color: COLORS.magenta,
-      onDuration: 1,
-      offDuration: 0,
-      warningDuration: 0.75,
-      phaseOffset: 0,
-      state: "on",
-      warningProgress: 0,
-      active: true,
+      level: 1,
+      start: { x: 120, y: WORLD_H / 2 },
+      objectiveText: "Reach the Exit",
+      walls: [
+        ...PERIMETER_WALLS,
+        { x: 330, y: 240, w: 60, h: 240 },
+        { x: 782, y: 36, w: 36, h: 204 },
+        { x: 782, y: 480, w: 36, h: 204 },
+      ],
+      emitters: [
+        {
+          id: "gate-1",
+          x: 800,
+          y: 240,
+          targetX: 800,
+          targetY: 480,
+          color: COLORS.magenta,
+          onDuration: 1,
+          offDuration: 0,
+          warningDuration: 0.75,
+          phaseOffset: 0,
+          state: "on",
+          warningProgress: 0,
+          active: true,
+        },
+      ],
+      switches: [
+        {
+          id: "sw-gate-1",
+          x: 560,
+          y: 520,
+          radius: 15,
+          interactRadius: 56,
+          linkedLaserId: "gate-1",
+          duration: 8.0,
+          remaining: 0,
+          cooldown: 0,
+          activated: false,
+          color: COLORS.cyan,
+        },
+      ],
+      targets: [],
+      exit: { x: WORLD_W - 140, y: WORLD_H / 2 - 70, w: 80, h: 140 },
+    },
+    {
+      level: 2,
+      start: { x: 120, y: WORLD_H / 2 },
+      objectiveText: "Secure Node A & Node B",
+      walls: [
+        ...PERIMETER_WALLS,
+        // Upper and lower lab partitions guiding the player across both routes
+        { x: 300, y: 260, w: 260, h: 36 },
+        { x: 700, y: 424, w: 260, h: 36 },
+      ],
+      emitters: [
+        {
+          id: "l2-beam-1",
+          x: 430,
+          y: 296,
+          targetX: 430,
+          targetY: 684,
+          color: COLORS.magenta,
+          onDuration: 2.0,
+          offDuration: 2.2,
+          warningDuration: 0.85,
+          phaseOffset: 0,
+          state: "on",
+          warningProgress: 0,
+          active: true,
+        },
+        {
+          id: "l2-beam-2",
+          x: 830,
+          y: 36,
+          targetX: 830,
+          targetY: 424,
+          color: COLORS.cyan,
+          onDuration: 2.0,
+          offDuration: 2.2,
+          warningDuration: 0.85,
+          phaseOffset: 2.1,
+          state: "off",
+          warningProgress: 0,
+          active: false,
+        },
+      ],
+      switches: [],
+      targets: [
+        { id: "node-a", label: "Node A", x: 430, y: 150, radius: 16, collected: false },
+        { id: "node-b", label: "Node B", x: 830, y: 560, radius: 16, collected: false },
+      ],
+      exit: { x: WORLD_W - 140, y: WORLD_H / 2 - 70, w: 80, h: 140 },
     },
   ];
 
-  const SWITCHES = [
-    {
-      id: "sw-gate-1",
-      x: 560,
-      y: 520,
-      radius: 15,
-      interactRadius: 56,
-      linkedLaserId: "gate-1",
-      duration: 8.0,
-      remaining: 0,
-      cooldown: 0,
-      activated: false,
-      color: COLORS.cyan,
-    },
-  ];
+  let WALLS = [];
+  let EMITTERS = [];
+  let SWITCHES = [];
+  let TARGETS = [];
+  let EXIT = { x: WORLD_W - 140, y: WORLD_H / 2 - 70, w: 80, h: 140 };
 
-  const EXIT = {
-    x: WORLD_W - 140,
-    y: WORLD_H / 2 - 70,
-    w: 80,
-    h: 140,
-  };
+  function loadLevel(levelNumber) {
+    const def = LEVEL_DEFS.find((l) => l.level === levelNumber) || LEVEL_DEFS[0];
+    state.level = def.level;
+    state.objective = def.objectiveText;
+    PLAYER_START.x = def.start.x;
+    PLAYER_START.y = def.start.y;
+    WALLS = def.walls.map((w) => ({ ...w }));
+    EMITTERS = def.emitters.map((e) => ({ ...e }));
+    SWITCHES = def.switches.map((s) => ({ ...s }));
+    TARGETS = def.targets.map((t) => ({ ...t, collected: false }));
+    EXIT = { ...def.exit };
+  }
+
+  function areAllTargetsCollected() {
+    return TARGETS.every((t) => t.collected);
+  }
 
   // ---------------------------------------------------------------------------
   // Collision helpers (decoupled from rendering)
@@ -347,7 +418,13 @@
 
   function updateHUD() {
     hudLevel.textContent = String(state.level).padStart(2, "0");
-    hudObjective.textContent = state.objective;
+    if (TARGETS.length > 0) {
+      hudObjective.innerHTML = `<span class="hud-obj-list">${TARGETS.map(
+        (t) => `<span class="obj-pill${t.collected ? " done" : ""}">${t.collected ? "✓" : "○"} ${t.label}</span>`
+      ).join("")}</span>`;
+    } else {
+      hudObjective.textContent = state.objective;
+    }
     hudTimer.textContent = formatTime(state.elapsedSeconds);
     hudScore.textContent = String(state.score).padStart(4, "0");
     hudStatus.textContent = state.status;
@@ -394,22 +471,28 @@
         );
         break;
 
-      case GAME_STATES.LEVEL_COMPLETE:
-        state.status = "Level 1 complete — exit reached!";
+      case GAME_STATES.LEVEL_COMPLETE: {
+        const hasNextLevel = state.level < LEVEL_DEFS.length;
+        state.status = hasNextLevel
+          ? `Level ${state.level} complete — ready for Level ${state.level + 1}!`
+          : "All levels complete!";
         showOverlay(
           "SECTOR CLEARED",
-          "LEVEL 1 COMPLETE",
+          `LEVEL ${state.level} COMPLETE`,
           `Great run! Cleared in ${formatTime(state.elapsedSeconds)} with score ${state.score}.`,
-          "Continue"
+          hasNextLevel ? "Continue" : "Play Again"
         );
         break;
+      }
 
       case GAME_STATES.GAME_OVER:
-        state.status = "Laser gate hit — press Retry";
+        state.status = "Laser hit — press Retry";
         showOverlay(
           "BEAM TRIGGERED",
           "TRY AGAIN",
-          "You stepped into the active laser gate. Press E at the cyan switch first to disable it.",
+          state.level === 1
+            ? "You stepped into the active laser gate. Press E at the cyan switch first to disable it."
+            : "You crossed an active laser beam. Watch the warning pulse before moving through.",
           "Retry"
         );
         break;
@@ -504,18 +587,26 @@
   }
 
   function resetRun() {
+    loadLevel(state.level);
     state.elapsedSeconds = 0;
     lastDisplayedSecond = 0;
     state.score = 0;
     laserTime = 0;
     resetPlayer();
-    for (const sw of SWITCHES) {
-      sw.activated = false;
-      sw.remaining = 0;
-      sw.cooldown = 0;
-    }
     resetTutorial();
     updateLasers(0);
+  }
+
+  function advanceOrStartGame() {
+    if (state.mode === GAME_STATES.LEVEL_COMPLETE) {
+      if (state.level < LEVEL_DEFS.length) {
+        state.level += 1;
+      } else {
+        state.level = 1;
+      }
+    }
+    resetRun();
+    setGameState(GAME_STATES.PLAYING);
   }
 
   function startGame() {
@@ -585,12 +676,31 @@
   function checkGameplayCollisions() {
     if (state.mode !== GAME_STATES.PLAYING) return;
 
+    // Collect objective targets (Level 2+)
+    for (const target of TARGETS) {
+      if (!target.collected && circleIntersectsCircle(player.x, player.y, player.radius, target.x, target.y, target.radius)) {
+        target.collected = true;
+        state.score += 150;
+        if (areAllTargetsCollected()) {
+          state.status = "All nodes secured — Exit unlocked!";
+        } else {
+          state.status = `${target.label} secured!`;
+        }
+        updateHUD();
+      }
+    }
+
     if (collidesWithActiveLaser(player.x, player.y, player.radius - 4)) {
       setGameState(GAME_STATES.GAME_OVER);
       return;
     }
 
     if (isPlayerAtExit(player.x, player.y, player.radius)) {
+      if (!areAllTargetsCollected()) {
+        state.status = "Exit locked — secure all nodes first!";
+        updateHUD();
+        return;
+      }
       const timeBonus = Math.max(100, Math.round(500 - state.elapsedSeconds * 10));
       state.score += timeBonus;
       setGameState(GAME_STATES.LEVEL_COMPLETE);
@@ -661,41 +771,106 @@
     const { x, y, w, h } = EXIT;
     const cx = x + w / 2;
     const cy = y + h / 2;
+    const unlocked = areAllTargetsCollected();
+    const accent = unlocked ? COLORS.cyan : COLORS.magenta;
 
     ctx.save();
 
     const floorGlow = ctx.createRadialGradient(cx, cy, 10, cx, cy, 110);
-    floorGlow.addColorStop(0, "rgba(0, 240, 255, 0.28)");
-    floorGlow.addColorStop(1, "rgba(0, 240, 255, 0)");
+    floorGlow.addColorStop(0, unlocked ? "rgba(0, 240, 255, 0.28)" : "rgba(255, 42, 133, 0.18)");
+    floorGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
     ctx.fillStyle = floorGlow;
     ctx.fillRect(cx - 110, cy - 110, 220, 220);
 
-    ctx.fillStyle = "rgba(0, 240, 255, 0.12)";
+    ctx.fillStyle = unlocked ? "rgba(0, 240, 255, 0.12)" : "rgba(255, 42, 133, 0.08)";
     ctx.fillRect(x, y, w, h);
 
-    ctx.strokeStyle = COLORS.cyan;
+    ctx.strokeStyle = accent;
     ctx.lineWidth = 3;
-    ctx.shadowColor = COLORS.cyan;
-    ctx.shadowBlur = 18;
+    ctx.shadowColor = accent;
+    ctx.shadowBlur = unlocked ? 18 : 10;
     ctx.strokeRect(x, y, w, h);
 
     ctx.shadowBlur = 10;
     ctx.lineWidth = 2.5;
-    ctx.strokeStyle = COLORS.exitCore;
-    for (let i = -1; i <= 1; i++) {
-      const offset = i * 16;
+    ctx.strokeStyle = unlocked ? COLORS.exitCore : "rgba(255, 160, 200, 0.75)";
+    if (unlocked) {
+      for (let i = -1; i <= 1; i++) {
+        const offset = i * 16;
+        ctx.beginPath();
+        ctx.moveTo(cx - 12 + offset, cy - 18);
+        ctx.lineTo(cx + 6 + offset, cy);
+        ctx.lineTo(cx - 12 + offset, cy + 18);
+        ctx.stroke();
+      }
+    } else {
+      // Simple lock X indicator
       ctx.beginPath();
-      ctx.moveTo(cx - 12 + offset, cy - 18);
-      ctx.lineTo(cx + 6 + offset, cy);
-      ctx.lineTo(cx - 12 + offset, cy + 18);
+      ctx.moveTo(cx - 14, cy - 14);
+      ctx.lineTo(cx + 14, cy + 14);
+      ctx.moveTo(cx + 14, cy - 14);
+      ctx.lineTo(cx - 14, cy + 14);
       ctx.stroke();
     }
 
     ctx.shadowBlur = 0;
-    ctx.fillStyle = COLORS.cyan;
+    ctx.fillStyle = accent;
     ctx.font = "600 13px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("EXIT", cx, y - 12);
+    ctx.fillText(unlocked ? "EXIT" : "LOCKED", cx, y - 12);
+
+    ctx.restore();
+  }
+
+  function drawTargets() {
+    if (TARGETS.length === 0) return;
+
+    const exitCx = EXIT.x + EXIT.w / 2;
+    const exitCy = EXIT.y + EXIT.h / 2;
+    const pulse = 0.5 + 0.5 * Math.sin(animTime * 5);
+
+    ctx.save();
+
+    for (const target of TARGETS) {
+      const { x, y, radius, label, collected } = target;
+
+      // Subtle dashed conduit line to the exit
+      ctx.strokeStyle = collected ? "rgba(0, 240, 255, 0.35)" : "rgba(148, 163, 184, 0.16)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 7]);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(exitCx, exitCy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (!collected) {
+        ctx.strokeStyle = `rgba(0, 240, 255, ${0.3 + pulse * 0.4})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(x, y, radius + 6 + pulse * 4, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Diamond node
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = collected ? "rgba(0, 240, 255, 0.25)" : "#0b1933";
+      ctx.strokeStyle = collected ? COLORS.cyan : "#7dd3fc";
+      ctx.lineWidth = 2.5;
+      ctx.shadowColor = COLORS.cyan;
+      ctx.shadowBlur = collected ? 6 : 14;
+      const size = radius * 1.3;
+      ctx.fillRect(-size / 2, -size / 2, size, size);
+      ctx.strokeRect(-size / 2, -size / 2, size, size);
+      ctx.restore();
+
+      ctx.fillStyle = collected ? COLORS.cyan : COLORS.textMuted;
+      ctx.font = "700 11px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(collected ? `${label} ✓` : label, x, y - radius - 12);
+    }
 
     ctx.restore();
   }
@@ -1036,6 +1211,7 @@
     drawExit();
     drawStartMarker();
     drawWalls();
+    drawTargets();
     drawSwitches();
     drawEmitters();
     drawPlayer();
@@ -1106,7 +1282,7 @@
     if (state.mode === GAME_STATES.PAUSED) {
       setGameState(GAME_STATES.PLAYING);
     } else {
-      startGame();
+      advanceOrStartGame();
     }
   });
 
@@ -1117,6 +1293,7 @@
   restartBtn.addEventListener("click", restartGame);
   window.addEventListener("resize", resizeCanvas);
 
+  loadLevel(1);
   setGameState(GAME_STATES.TITLE);
   resizeCanvas();
   window.requestAnimationFrame(gameLoop);
