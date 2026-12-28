@@ -110,6 +110,16 @@
     watchTimer: 0,
   };
 
+  let level2Failures = 0;
+  let level2HintShown = false;
+
+  function showHintBanner(label, text) {
+    if (!tutorialBanner || !tutorialStepLabel || !tutorialText) return;
+    tutorialStepLabel.textContent = label;
+    tutorialText.textContent = text;
+    tutorialBanner.classList.remove("hidden");
+  }
+
   function updateTutorialUI() {
     if (!tutorialBanner || !tutorialStepLabel || !tutorialText) return;
     if (!tutorial.active || tutorial.skipped || state.mode !== GAME_STATES.PLAYING) {
@@ -146,7 +156,20 @@
   }
 
   function updateTutorial(dt) {
-    if (!tutorial.active || tutorial.skipped || state.mode !== GAME_STATES.PLAYING) {
+    if (state.mode !== GAME_STATES.PLAYING) return;
+
+    // Level 2 adaptive hint if player waits too long or repeatedly fails
+    if (state.level === 2) {
+      if (!level2HintShown && !areAllTargetsCollected() && (state.elapsedSeconds >= 18 || level2Failures >= 2)) {
+        level2HintShown = true;
+        showHintBanner("TIP", "Press E at the cyan switches to temporarily disable the linked lasers.");
+      } else if (areAllTargetsCollected() && level2HintShown) {
+        showHintBanner("EXIT OPEN", "Both nodes secured — head to the cyan Exit!");
+      }
+      return;
+    }
+
+    if (!tutorial.active || tutorial.skipped) {
       return;
     }
 
@@ -310,7 +333,34 @@
           active: true,
         },
       ],
-      switches: [],
+      switches: [
+        {
+          id: "l2-sw-1",
+          x: 240,
+          y: 520,
+          radius: 14,
+          interactRadius: 56,
+          linkedLaserId: "l2-beam-1",
+          duration: 6.0,
+          remaining: 0,
+          cooldown: 0,
+          activated: false,
+          color: COLORS.cyan,
+        },
+        {
+          id: "l2-sw-2",
+          x: 630,
+          y: 140,
+          radius: 14,
+          interactRadius: 56,
+          linkedLaserId: "l2-mover-1",
+          duration: 6.0,
+          remaining: 0,
+          cooldown: 0,
+          activated: false,
+          color: COLORS.cyan,
+        },
+      ],
       targets: [
         { id: "node-a", label: "Node A", x: 430, y: 150, radius: 16, collected: false },
         { id: "node-b", label: "Node B", x: 830, y: 560, radius: 16, collected: false },
@@ -507,6 +557,9 @@
       }
 
       case GAME_STATES.GAME_OVER:
+        if (state.level === 2) {
+          level2Failures += 1;
+        }
         state.status = "Laser hit — press Retry";
         showOverlay(
           "BEAM TRIGGERED",
@@ -644,6 +697,7 @@
     lastDisplayedSecond = 0;
     state.score = 0;
     laserTime = 0;
+    level2HintShown = false;
     resetPlayer();
     resetTutorial();
     updateLasers(0);
