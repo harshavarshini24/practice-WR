@@ -42,6 +42,14 @@
     <section id="canvas-stage" aria-label="Game canvas area">
       <canvas id="game-canvas" aria-label="Laser Hall playfield"></canvas>
 
+      <div id="tutorial-banner" class="tutorial-banner hidden" role="status" aria-live="polite">
+        <div class="tutorial-content">
+          <span id="tutorial-step-label" class="tutorial-step">STEP 1/6</span>
+          <span id="tutorial-text" class="tutorial-text">Move with WASD or Arrow keys.</span>
+        </div>
+        <button id="skip-tutorial-btn" type="button" class="btn-skip">Skip Tutorial</button>
+      </div>
+
       <div id="start-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="title-heading">
         <div class="overlay-card">
           <p id="overlay-kicker" class="overlay-kicker">STEALTH LAB PROTOCOL</p>

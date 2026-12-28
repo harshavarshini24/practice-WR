@@ -13,6 +13,10 @@
   const overlaySubtitle = document.getElementById("overlay-subtitle");
   const startBtn = document.getElementById("start-btn");
   const restartBtn = document.getElementById("restart-btn");
+  const tutorialBanner = document.getElementById("tutorial-banner");
+  const tutorialStepLabel = document.getElementById("tutorial-step-label");
+  const tutorialText = document.getElementById("tutorial-text");
+  const skipTutorialBtn = document.getElementById("skip-tutorial-btn");
 
   if (
     !canvas ||
@@ -89,6 +93,101 @@
     score: 0,
     status: "Press Start to enter the hall",
   };
+
+  const TUTORIAL_STEPS = [
+    { id: "move", text: "Move with WASD or Arrow keys." },
+    { id: "approach", text: "Approach the glowing cyan switch." },
+    { id: "press_e", text: "Press E to disable the laser gate." },
+    { id: "watch", text: "Watch the beam turn off and check the timer ring." },
+    { id: "cross", text: "Cross through the safe doorway now!" },
+    { id: "exit", text: "Reach the Exit to complete Level 1." },
+  ];
+
+  const tutorial = {
+    active: true,
+    skipped: false,
+    stepIndex: 0,
+    watchTimer: 0,
+  };
+
+  function updateTutorialUI() {
+    if (!tutorialBanner || !tutorialStepLabel || !tutorialText) return;
+    if (!tutorial.active || tutorial.skipped || state.mode !== GAME_STATES.PLAYING) {
+      tutorialBanner.classList.add("hidden");
+      return;
+    }
+
+    const step = TUTORIAL_STEPS[tutorial.stepIndex];
+    if (!step) {
+      tutorialBanner.classList.add("hidden");
+      return;
+    }
+
+    tutorialStepLabel.textContent = `STEP ${tutorial.stepIndex + 1}/${TUTORIAL_STEPS.length}`;
+    tutorialText.textContent = step.text;
+    tutorialBanner.classList.remove("hidden");
+  }
+
+  function skipTutorial() {
+    tutorial.skipped = true;
+    tutorial.active = false;
+    updateTutorialUI();
+  }
+
+  function resetTutorial() {
+    if (state.level === 1 && !tutorial.skipped) {
+      tutorial.active = true;
+      tutorial.stepIndex = 0;
+      tutorial.watchTimer = 0;
+    } else {
+      tutorial.active = false;
+    }
+    updateTutorialUI();
+  }
+
+  function updateTutorial(dt) {
+    if (!tutorial.active || tutorial.skipped || state.mode !== GAME_STATES.PLAYING) {
+      return;
+    }
+
+    const sw = SWITCHES[0];
+    const current = TUTORIAL_STEPS[tutorial.stepIndex];
+    if (!current) return;
+
+    if (current.id === "move") {
+      const moved = Math.hypot(player.x - PLAYER_START.x, player.y - PLAYER_START.y);
+      if (moved > 42) {
+        tutorial.stepIndex = 1;
+        updateTutorialUI();
+      }
+    } else if (current.id === "approach") {
+      if (sw && circleIntersectsCircle(player.x, player.y, player.radius, sw.x, sw.y, sw.interactRadius)) {
+        tutorial.stepIndex = 2;
+        updateTutorialUI();
+      }
+    } else if (current.id === "press_e") {
+      if (sw && sw.activated) {
+        tutorial.stepIndex = 3;
+        tutorial.watchTimer = 0;
+        updateTutorialUI();
+      }
+    } else if (current.id === "watch") {
+      tutorial.watchTimer += dt;
+      if (tutorial.watchTimer >= 0.85 || player.x > 660) {
+        tutorial.stepIndex = 4;
+        updateTutorialUI();
+      }
+    } else if (current.id === "cross") {
+      if (player.x > 820) {
+        tutorial.stepIndex = 5;
+        updateTutorialUI();
+      } else if (sw && !sw.activated) {
+        // Guide player back to the switch if the gate turned back on
+        tutorial.stepIndex = 1;
+        updateTutorialUI();
+      }
+    }
+  }
 
   const keys = new Set();
   let lastTimestamp = 0;
@@ -219,6 +318,7 @@
     state.score += 100;
     state.status = "Laser disabled — move fast!";
     updateHUD();
+    updateTutorialUI();
   }
 
   function collidesWithActiveLaser(cx, cy, r) {
@@ -316,6 +416,7 @@
     }
 
     updateHUD();
+    updateTutorialUI();
   }
 
   function resetPlayer() {
@@ -407,6 +508,7 @@
       sw.remaining = 0;
       sw.cooldown = 0;
     }
+    resetTutorial();
     updateLasers(0);
   }
 
@@ -875,9 +977,56 @@
     ctx.restore();
   }
 
+  function drawTutorialGuides() {
+    if (!tutorial.active || tutorial.skipped || state.mode !== GAME_STATES.PLAYING) {
+      return;
+    }
+
+    const step = TUTORIAL_STEPS[tutorial.stepIndex];
+    const sw = SWITCHES[0];
+    if (!step) return;
+
+    const pulse = 0.5 + 0.5 * Math.sin(animTime * 6);
+    ctx.save();
+
+    if (sw && (step.id === "approach" || step.id === "press_e")) {
+      // Soft pulsing highlight ring around the switch
+      ctx.strokeStyle = `rgba(0, 240, 255, ${0.35 + pulse * 0.45})`;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, sw.interactRadius + pulse * 6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    if (step.id === "watch" || step.id === "cross" || step.id === "exit") {
+      // Safe route dashed path through the gate to the exit
+      ctx.strokeStyle = `rgba(0, 240, 255, ${0.28 + pulse * 0.3})`;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([10, 10]);
+      ctx.lineDashOffset = -animTime * 40;
+      ctx.beginPath();
+      if (step.id === "exit") {
+        ctx.moveTo(player.x, player.y);
+        ctx.lineTo(EXIT.x + EXIT.w / 2, EXIT.y + EXIT.h / 2);
+      } else if (sw) {
+        ctx.moveTo(sw.x, sw.y);
+        ctx.lineTo(680, 360);
+        ctx.lineTo(800, 360);
+        ctx.lineTo(EXIT.x + 20, EXIT.y + EXIT.h / 2);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    ctx.restore();
+  }
+
   function renderScene() {
     drawBackground();
     drawGrid();
+    drawTutorialGuides();
     drawExit();
     drawStartMarker();
     drawWalls();
@@ -905,6 +1054,7 @@
     updateSwitches(dt);
     updateLasers(dt);
     updatePlayer(dt);
+    updateTutorial(dt);
     checkGameplayCollisions();
     renderScene();
     window.requestAnimationFrame(gameLoop);
@@ -953,6 +1103,10 @@
       startGame();
     }
   });
+
+  if (skipTutorialBtn) {
+    skipTutorialBtn.addEventListener("click", skipTutorial);
+  }
 
   restartBtn.addEventListener("click", restartGame);
   window.addEventListener("resize", resizeCanvas);
