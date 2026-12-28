@@ -111,11 +111,81 @@
   ];
 
   const EMITTERS = [
-    { id: "beam-top-1", x: 276, y: 120, targetX: 520, targetY: 120, color: COLORS.magenta, active: true },
-    { id: "beam-bot-1", x: 276, y: 560, targetX: 520, targetY: 560, color: COLORS.magenta, active: true },
-    { id: "beam-mid", x: 560, y: 360, targetX: 800, targetY: 360, color: COLORS.cyan, active: true },
-    { id: "beam-top-2", x: 836, y: 180, targetX: 1080, targetY: 180, color: COLORS.magenta, active: true },
-    { id: "beam-bot-2", x: 836, y: 540, targetX: 1080, targetY: 540, color: COLORS.cyan, active: true },
+    {
+      id: "beam-top-1",
+      x: 276,
+      y: 120,
+      targetX: 520,
+      targetY: 120,
+      color: COLORS.magenta,
+      onDuration: 2.2,
+      offDuration: 1.8,
+      warningDuration: 0.75,
+      phaseOffset: 0,
+      state: "on",
+      warningProgress: 0,
+      active: true,
+    },
+    {
+      id: "beam-bot-1",
+      x: 276,
+      y: 560,
+      targetX: 520,
+      targetY: 560,
+      color: COLORS.magenta,
+      onDuration: 2.2,
+      offDuration: 1.8,
+      warningDuration: 0.75,
+      phaseOffset: 2.0,
+      state: "off",
+      warningProgress: 0,
+      active: false,
+    },
+    {
+      id: "beam-mid",
+      x: 560,
+      y: 360,
+      targetX: 800,
+      targetY: 360,
+      color: COLORS.cyan,
+      onDuration: 1.9,
+      offDuration: 1.9,
+      warningDuration: 0.75,
+      phaseOffset: 0.9,
+      state: "on",
+      warningProgress: 0,
+      active: true,
+    },
+    {
+      id: "beam-top-2",
+      x: 836,
+      y: 180,
+      targetX: 1080,
+      targetY: 180,
+      color: COLORS.magenta,
+      onDuration: 2.4,
+      offDuration: 1.6,
+      warningDuration: 0.75,
+      phaseOffset: 1.4,
+      state: "off",
+      warningProgress: 0,
+      active: false,
+    },
+    {
+      id: "beam-bot-2",
+      x: 836,
+      y: 540,
+      targetX: 1080,
+      targetY: 540,
+      color: COLORS.cyan,
+      onDuration: 2.4,
+      offDuration: 1.6,
+      warningDuration: 0.75,
+      phaseOffset: 3.1,
+      state: "on",
+      warningProgress: 0,
+      active: true,
+    },
   ];
 
   const SWITCHES = [];
@@ -184,7 +254,7 @@
 
   function collidesWithActiveLaser(cx, cy, r) {
     for (const emitter of EMITTERS) {
-      if (!emitter.active) continue;
+      if (emitter.state !== "on" || !emitter.active) continue;
       if (circleIntersectsSegment(cx, cy, r, emitter.x, emitter.y, emitter.targetX, emitter.targetY)) {
         return emitter;
       }
@@ -287,17 +357,51 @@
     player.moving = false;
   }
 
+  let laserTime = 0;
+
+  function updateLasers(dt) {
+    if (state.mode === GAME_STATES.PLAYING) {
+      laserTime += dt;
+    }
+
+    for (const emitter of EMITTERS) {
+      const cycleTotal = emitter.onDuration + emitter.offDuration;
+      if (cycleTotal <= 0) {
+        emitter.state = "on";
+        emitter.active = true;
+        emitter.warningProgress = 0;
+        continue;
+      }
+
+      const t = (laserTime + emitter.phaseOffset) % cycleTotal;
+      if (t < emitter.onDuration) {
+        emitter.state = "on";
+        emitter.active = true;
+        emitter.warningProgress = 0;
+      } else {
+        const timeUntilOn = cycleTotal - t;
+        if (timeUntilOn <= emitter.warningDuration) {
+          emitter.state = "warning";
+          emitter.warningProgress = 1 - timeUntilOn / emitter.warningDuration;
+        } else {
+          emitter.state = "off";
+          emitter.warningProgress = 0;
+        }
+        emitter.active = false;
+      }
+    }
+  }
+
   function resetRun() {
     state.elapsedSeconds = 0;
     lastDisplayedSecond = 0;
     state.score = 0;
+    laserTime = 0;
     resetPlayer();
-    for (const emitter of EMITTERS) {
-      emitter.active = true;
-    }
     for (const sw of SWITCHES) {
       sw.activated = false;
     }
+    updateLasers(0);
   }
 
   function startGame() {
@@ -515,49 +619,107 @@
     ctx.save();
 
     for (const emitter of EMITTERS) {
-      const { x, y, targetX, targetY, color, active } = emitter;
+      const { x, y, targetX, targetY, color, state: beamState, warningProgress } = emitter;
 
-      if (active) {
+      if (beamState === "on") {
+        // Outer soft glow
         ctx.strokeStyle = color;
-        ctx.globalAlpha = 0.28;
-        ctx.lineWidth = 10;
+        ctx.globalAlpha = 0.28 + Math.sin(animTime * 20) * 0.04;
+        ctx.lineWidth = 12;
         ctx.shadowColor = color;
-        ctx.shadowBlur = 18;
+        ctx.shadowBlur = 20;
         ctx.beginPath();
         ctx.moveTo(x, y);
         ctx.lineTo(targetX, targetY);
         ctx.stroke();
 
-        ctx.globalAlpha = 0.95;
-        ctx.lineWidth = 2.5;
-        ctx.shadowBlur = 10;
+        // Mid colored beam
+        ctx.globalAlpha = 0.65;
+        ctx.lineWidth = 5;
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(targetX, targetY);
+        ctx.stroke();
+
+        // Bright white core
+        ctx.globalAlpha = 0.98;
+        ctx.lineWidth = 2.2;
+        ctx.shadowBlur = 8;
         ctx.strokeStyle = "#ffffff";
         ctx.beginPath();
         ctx.moveTo(x, y);
         ctx.lineTo(targetX, targetY);
         ctx.stroke();
+      } else if (beamState === "warning") {
+        // Pulsing pre-activation telegraph along exact beam path
+        const pulse = 0.5 + 0.5 * Math.sin(animTime * 28);
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = 0.28 + warningProgress * 0.42 * pulse;
+        ctx.lineWidth = 2 + warningProgress * 2;
+        ctx.setLineDash([10, 8]);
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 10 * warningProgress;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(targetX, targetY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        // Inactive faint guide track (clearly safe)
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 10]);
+        ctx.shadowBlur = 0;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(targetX, targetY);
+        ctx.stroke();
+        ctx.setLineDash([]);
       }
 
+      // Emitter housing
       ctx.globalAlpha = 1;
       ctx.shadowBlur = 0;
       ctx.fillStyle = "#0b1933";
-      ctx.strokeStyle = color;
+      ctx.strokeStyle = beamState === "off" ? "rgba(148, 163, 184, 0.35)" : color;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.rect(x - 10, y - 10, 20, 20);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = active ? color : "#334155";
-      ctx.shadowColor = active ? color : "transparent";
-      ctx.shadowBlur = active ? 14 : 0;
+      // Emitter lens core
+      if (beamState === "on") {
+        ctx.fillStyle = color;
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 14;
+      } else if (beamState === "warning") {
+        const pulse = 0.5 + 0.5 * Math.sin(animTime * 28);
+        ctx.fillStyle = color;
+        ctx.globalAlpha = 0.45 + 0.55 * pulse;
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 10;
+      } else {
+        ctx.fillStyle = "#334155";
+        ctx.shadowBlur = 0;
+      }
       ctx.beginPath();
       ctx.arc(x, y, 4.5, 0, Math.PI * 2);
       ctx.fill();
+      ctx.globalAlpha = 1;
 
-      if (active) {
+      // Terminal impact / receiver dot
+      if (beamState === "on") {
         ctx.beginPath();
-        ctx.arc(targetX, targetY, 3.5, 0, Math.PI * 2);
+        ctx.arc(targetX, targetY, 4, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = "rgba(148, 163, 184, 0.25)";
+        ctx.beginPath();
+        ctx.arc(targetX, targetY, 2.5, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -661,6 +823,7 @@
       }
     }
 
+    updateLasers(dt);
     updatePlayer(dt);
     checkGameplayCollisions();
     renderScene();
