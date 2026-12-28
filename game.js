@@ -102,86 +102,26 @@
     { x: 0, y: 0, w: 36, h: WORLD_H },
     { x: WORLD_W - 36, y: 0, w: 36, h: WORLD_H },
 
-    // Interior lab pillars / partitions
-    { x: 240, y: 36, w: 36, h: 200 },
-    { x: 240, y: 440, w: 36, h: 244 },
-    { x: 520, y: 200, w: 40, h: 320 },
-    { x: 800, y: 36, w: 36, h: 220 },
-    { x: 800, y: 460, w: 36, h: 224 },
+    // Static obstacle in the training room
+    { x: 330, y: 240, w: 60, h: 240 },
+
+    // Divider wall framing the single laser gate doorway
+    { x: 782, y: 36, w: 36, h: 204 },
+    { x: 782, y: 480, w: 36, h: 204 },
   ];
 
   const EMITTERS = [
     {
-      id: "beam-top-1",
-      x: 276,
-      y: 120,
-      targetX: 520,
-      targetY: 120,
+      id: "gate-1",
+      x: 800,
+      y: 240,
+      targetX: 800,
+      targetY: 480,
       color: COLORS.magenta,
-      onDuration: 2.2,
-      offDuration: 1.8,
+      onDuration: 1,
+      offDuration: 0,
       warningDuration: 0.75,
       phaseOffset: 0,
-      state: "on",
-      warningProgress: 0,
-      active: true,
-    },
-    {
-      id: "beam-bot-1",
-      x: 276,
-      y: 560,
-      targetX: 520,
-      targetY: 560,
-      color: COLORS.magenta,
-      onDuration: 2.2,
-      offDuration: 1.8,
-      warningDuration: 0.75,
-      phaseOffset: 2.0,
-      state: "off",
-      warningProgress: 0,
-      active: false,
-    },
-    {
-      id: "beam-mid",
-      x: 560,
-      y: 360,
-      targetX: 800,
-      targetY: 360,
-      color: COLORS.cyan,
-      onDuration: 1.9,
-      offDuration: 1.9,
-      warningDuration: 0.75,
-      phaseOffset: 0.9,
-      state: "on",
-      warningProgress: 0,
-      active: true,
-    },
-    {
-      id: "beam-top-2",
-      x: 836,
-      y: 180,
-      targetX: 1080,
-      targetY: 180,
-      color: COLORS.magenta,
-      onDuration: 2.4,
-      offDuration: 1.6,
-      warningDuration: 0.75,
-      phaseOffset: 1.4,
-      state: "off",
-      warningProgress: 0,
-      active: false,
-    },
-    {
-      id: "beam-bot-2",
-      x: 836,
-      y: 540,
-      targetX: 1080,
-      targetY: 540,
-      color: COLORS.cyan,
-      onDuration: 2.4,
-      offDuration: 1.6,
-      warningDuration: 0.75,
-      phaseOffset: 3.1,
       state: "on",
       warningProgress: 0,
       active: true,
@@ -190,38 +130,12 @@
 
   const SWITCHES = [
     {
-      id: "sw-top-1",
-      x: 390,
-      y: 290,
-      radius: 14,
-      interactRadius: 52,
-      linkedLaserId: "beam-top-1",
-      duration: 5.0,
-      remaining: 0,
-      cooldown: 0,
-      activated: false,
-      color: COLORS.cyan,
-    },
-    {
-      id: "sw-mid",
-      x: 680,
-      y: 480,
-      radius: 14,
-      interactRadius: 52,
-      linkedLaserId: "beam-mid",
-      duration: 4.5,
-      remaining: 0,
-      cooldown: 0,
-      activated: false,
-      color: COLORS.cyan,
-    },
-    {
-      id: "sw-top-2",
-      x: 950,
-      y: 360,
-      radius: 14,
-      interactRadius: 52,
-      linkedLaserId: "beam-top-2",
+      id: "sw-gate-1",
+      x: 560,
+      y: 520,
+      radius: 15,
+      interactRadius: 56,
+      linkedLaserId: "gate-1",
       duration: 5.0,
       remaining: 0,
       cooldown: 0,
@@ -231,7 +145,7 @@
   ];
 
   const EXIT = {
-    x: WORLD_W - 116,
+    x: WORLD_W - 140,
     y: WORLD_H / 2 - 70,
     w: 80,
     h: 140,
@@ -456,7 +370,7 @@
       }
 
       const cycleTotal = emitter.onDuration + emitter.offDuration;
-      if (cycleTotal <= 0) {
+      if (cycleTotal <= 0 || emitter.offDuration <= 0) {
         emitter.state = "on";
         emitter.active = true;
         emitter.warningProgress = 0;
