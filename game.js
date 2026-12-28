@@ -91,6 +91,7 @@
     objective: "Reach the Exit",
     elapsedSeconds: 0,
     score: 0,
+    levelStartScore: 0,
     status: "Press Start to enter the hall",
   };
 
@@ -873,11 +874,16 @@
     }
   }
 
-  function resetRun() {
+  function resetRun(resetTotalScore = false) {
     loadLevel(state.level);
     state.elapsedSeconds = 0;
     lastDisplayedSecond = 0;
-    state.score = 0;
+    if (resetTotalScore) {
+      state.levelStartScore = 0;
+      state.score = 0;
+    } else {
+      state.score = state.levelStartScore;
+    }
     laserTime = 0;
     level2HintShown = false;
     particles = [];
@@ -891,11 +897,17 @@
     if (state.mode === GAME_STATES.LEVEL_COMPLETE) {
       if (state.level < LEVEL_DEFS.length) {
         state.level += 1;
+        state.levelStartScore = state.score;
+        resetRun(false);
       } else {
         state.level = 1;
+        resetRun(true);
       }
+    } else if (state.mode === GAME_STATES.TITLE) {
+      resetRun(true);
+    } else {
+      resetRun(false);
     }
-    resetRun();
     setGameState(GAME_STATES.PLAYING);
   }
 
@@ -906,11 +918,11 @@
 
   function restartGame() {
     if (state.mode === GAME_STATES.TITLE) {
-      resetRun();
+      resetRun(true);
       updateHUD();
       return;
     }
-    resetRun();
+    resetRun(false);
     setGameState(GAME_STATES.PLAYING);
   }
 
@@ -994,8 +1006,9 @@
         updateHUD();
         return;
       }
-      const timeBonus = Math.max(100, Math.round(500 - state.elapsedSeconds * 10));
-      state.score += timeBonus;
+      const completionBonus = 300;
+      const timeBonus = Math.max(50, Math.round(250 - state.elapsedSeconds * 5));
+      state.score += completionBonus + timeBonus;
       spawnBurst(EXIT.x + EXIT.w / 2, EXIT.y + EXIT.h / 2, COLORS.cyan, 24);
       spawnBurst(EXIT.x + EXIT.w / 2, EXIT.y + EXIT.h / 2, "#ffffff", 10);
       spawnRing(EXIT.x + EXIT.w / 2, EXIT.y + EXIT.h / 2, COLORS.cyan, 24, 140, 0.65);
