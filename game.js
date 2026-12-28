@@ -217,6 +217,81 @@
   let animTime = 0;
   let lastDisplayedSecond = -1;
 
+  // Lightweight visual effects pool
+  let particles = [];
+  let rings = [];
+
+  function spawnBurst(x, y, color, count = 14) {
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.3;
+      const speed = 70 + Math.random() * 140;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life: 0,
+        maxLife: 0.4 + Math.random() * 0.3,
+        size: 2.5 + Math.random() * 2.5,
+        color,
+      });
+    }
+  }
+
+  function spawnRing(x, y, color, startRadius = 12, maxRadius = 72, duration = 0.45) {
+    rings.push({ x, y, color, startRadius, maxRadius, life: 0, duration });
+  }
+
+  function updateEffects(dt) {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        particles.splice(i, 1);
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= 0.94;
+      p.vy *= 0.94;
+    }
+
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const r = rings[i];
+      r.life += dt;
+      if (r.life >= r.duration) {
+        rings.splice(i, 1);
+      }
+    }
+  }
+
+  function drawEffects() {
+    if (particles.length === 0 && rings.length === 0) return;
+    ctx.save();
+
+    for (const r of rings) {
+      const t = r.life / r.duration;
+      const radius = r.startRadius + (r.maxRadius - r.startRadius) * (1 - (1 - t) * (1 - t));
+      ctx.strokeStyle = r.color;
+      ctx.globalAlpha = Math.max(0, 1 - t) * 0.8;
+      ctx.lineWidth = 3 * (1 - t * 0.6);
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    for (const p of particles) {
+      const t = p.life / p.maxLife;
+      ctx.fillStyle = p.color;
+      ctx.globalAlpha = Math.max(0, 1 - t);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * (1 - t * 0.4), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
   const PERIMETER_WALLS = [
     { x: 0, y: 0, w: WORLD_W, h: 36 },
     { x: 0, y: WORLD_H - 36, w: WORLD_W, h: 36 },
@@ -558,6 +633,9 @@
 
     sw.activated = true;
     sw.remaining = sw.duration;
+    sw.pressPop = 1;
+    spawnRing(sw.x, sw.y, COLORS.cyan, sw.radius, sw.interactRadius, 0.4);
+    spawnBurst(sw.x, sw.y, COLORS.cyan, 10);
     state.score += 100;
     state.status = "Laser disabled — move fast!";
     updateHUD();
@@ -691,6 +769,9 @@
     if (state.mode !== GAME_STATES.PLAYING) return;
 
     for (const sw of SWITCHES) {
+      if (sw.pressPop > 0) {
+        sw.pressPop = Math.max(0, sw.pressPop - dt * 4);
+      }
       if (sw.activated) {
         sw.remaining -= dt;
         if (sw.remaining <= 0) {
@@ -799,6 +880,8 @@
     state.score = 0;
     laserTime = 0;
     level2HintShown = false;
+    particles = [];
+    rings = [];
     resetPlayer();
     resetTutorial();
     updateLasers(0);
@@ -888,8 +971,11 @@
       if (!target.collected && circleIntersectsCircle(player.x, player.y, player.radius, target.x, target.y, target.radius)) {
         target.collected = true;
         state.score += 150;
+        spawnBurst(target.x, target.y, COLORS.cyan, 16);
+        spawnRing(target.x, target.y, COLORS.cyan, target.radius, 68, 0.45);
         if (areAllTargetsCollected()) {
           state.status = "All nodes secured — Exit unlocked!";
+          spawnRing(EXIT.x + EXIT.w / 2, EXIT.y + EXIT.h / 2, COLORS.cyan, 20, 120, 0.6);
         } else {
           state.status = `${target.label} secured!`;
         }
@@ -910,6 +996,9 @@
       }
       const timeBonus = Math.max(100, Math.round(500 - state.elapsedSeconds * 10));
       state.score += timeBonus;
+      spawnBurst(EXIT.x + EXIT.w / 2, EXIT.y + EXIT.h / 2, COLORS.cyan, 24);
+      spawnBurst(EXIT.x + EXIT.w / 2, EXIT.y + EXIT.h / 2, "#ffffff", 10);
+      spawnRing(EXIT.x + EXIT.w / 2, EXIT.y + EXIT.h / 2, COLORS.cyan, 24, 140, 0.65);
       setGameState(GAME_STATES.LEVEL_COMPLETE);
     }
   }
@@ -1421,6 +1510,7 @@
     drawTargets();
     drawSwitches();
     drawEmitters();
+    drawEffects();
     drawPlayer();
   }
 
@@ -1444,6 +1534,7 @@
     updateLasers(dt);
     updatePlayer(dt);
     updateTutorial(dt);
+    updateEffects(dt);
     checkGameplayCollisions();
     renderScene();
     window.requestAnimationFrame(gameLoop);
