@@ -127,11 +127,42 @@ body {
 /* Responsive 16:9 Canvas Stage (preserves gameplay coordinates) */
 #canvas-stage {
   position: relative;
-  width: min(100%, 1280px, calc((100vh - 96px) * 16 / 9));
+  width: min(100%, 1280px, calc((100vh - 128px) * 16 / 9));
   aspect-ratio: 16 / 9;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* On-screen controls hint */
+#controls-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  letter-spacing: 0.03em;
+}
+
+#controls-bar kbd {
+  display: inline-block;
+  min-width: 22px;
+  padding: 2px 6px;
+  margin: 0 2px;
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: center;
+  color: var(--cyan);
+  background: rgba(7, 17, 36, 0.9);
+  border: 1px solid rgba(0, 240, 255, 0.35);
+  border-radius: 4px;
+  box-shadow: 0 1px 0 rgba(0, 240, 255, 0.15);
+}
+
+.controls-sep {
+  opacity: 0.4;
 }
 
 #game-canvas {

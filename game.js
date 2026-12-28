@@ -40,6 +40,21 @@
     magenta: "#ff2a85",
     exitCore: "#a5f3fc",
     textMuted: "rgba(186, 230, 253, 0.65)",
+    playerSuit: "#0c2240",
+    playerRim: "#38bdf8",
+    playerVisor: "#00f0ff",
+  };
+
+  const PLAYER_START = { x: 120, y: WORLD_H / 2 };
+
+  const player = {
+    x: PLAYER_START.x,
+    y: PLAYER_START.y,
+    radius: 15,
+    speed: 260, // pixels per second
+    facingX: 1,
+    facingY: 0,
+    moving: false,
   };
 
   const state = {
@@ -51,7 +66,10 @@
     started: false,
   };
 
-  let timerId = null;
+  const keys = new Set();
+  let lastTimestamp = 0;
+  let animTime = 0;
+  let lastDisplayedSecond = -1;
 
   const WALLS = [
     // Perimeter walls
@@ -97,42 +115,87 @@
     hudStatus.textContent = state.status;
   }
 
-  function stopTimer() {
-    if (timerId !== null) {
-      window.clearInterval(timerId);
-      timerId = null;
-    }
-  }
-
-  function startTimer() {
-    stopTimer();
-    timerId = window.setInterval(() => {
-      state.elapsedSeconds += 1;
-      updateHUD();
-    }, 1000);
+  function resetPlayer() {
+    player.x = PLAYER_START.x;
+    player.y = PLAYER_START.y;
+    player.facingX = 1;
+    player.facingY = 0;
+    player.moving = false;
   }
 
   function startGame() {
     state.started = true;
     state.elapsedSeconds = 0;
-    state.status = "Infiltration active";
+    lastDisplayedSecond = 0;
+    state.status = "Infiltration active — move to the exit";
+    resetPlayer();
     startOverlay.classList.add("hidden");
     updateHUD();
-    startTimer();
   }
 
   function restartGame() {
-    stopTimer();
     state.elapsedSeconds = 0;
+    lastDisplayedSecond = 0;
     state.score = 0;
-    if (state.started) {
-      state.status = "Level reset — ready";
-      startTimer();
-    } else {
-      state.status = "Press Start to enter the hall";
-    }
+    resetPlayer();
+    state.status = state.started
+      ? "Level reset — ready"
+      : "Press Start to enter the hall";
     updateHUD();
-    renderScene();
+  }
+
+  function circleIntersectsRect(cx, cy, r, rect) {
+    const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
+    const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.h));
+    const dx = cx - closestX;
+    const dy = cy - closestY;
+    return dx * dx + dy * dy < r * r;
+  }
+
+  function collidesWithAnyWall(cx, cy, r) {
+    for (const wall of WALLS) {
+      if (circleIntersectsRect(cx, cy, r, wall)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function updatePlayer(dt) {
+    if (!state.started) {
+      player.moving = false;
+      return;
+    }
+
+    let inputX = 0;
+    let inputY = 0;
+
+    if (keys.has("ArrowLeft") || keys.has("KeyA")) inputX -= 1;
+    if (keys.has("ArrowRight") || keys.has("KeyD")) inputX += 1;
+    if (keys.has("ArrowUp") || keys.has("KeyW")) inputY -= 1;
+    if (keys.has("ArrowDown") || keys.has("KeyS")) inputY += 1;
+
+    if (inputX !== 0 || inputY !== 0) {
+      const length = Math.hypot(inputX, inputY);
+      const dirX = inputX / length;
+      const dirY = inputY / length;
+
+      player.facingX = dirX;
+      player.facingY = dirY;
+      player.moving = true;
+
+      const nextX = player.x + dirX * player.speed * dt;
+      if (!collidesWithAnyWall(nextX, player.y, player.radius)) {
+        player.x = nextX;
+      }
+
+      const nextY = player.y + dirY * player.speed * dt;
+      if (!collidesWithAnyWall(player.x, nextY, player.radius)) {
+        player.y = nextY;
+      }
+    } else {
+      player.moving = false;
+    }
   }
 
   function resizeCanvas() {
@@ -150,8 +213,6 @@
     const scaleX = width / WORLD_W;
     const scaleY = height / WORLD_H;
     ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
-
-    renderScene();
   }
 
   function drawBackground() {
@@ -308,11 +369,11 @@
   }
 
   function drawStartMarker() {
-    const sx = 120;
-    const sy = WORLD_H / 2;
+    const sx = PLAYER_START.x;
+    const sy = PLAYER_START.y;
 
     ctx.save();
-    ctx.strokeStyle = "rgba(0, 240, 255, 0.45)";
+    ctx.strokeStyle = "rgba(0, 240, 255, 0.35)";
     ctx.lineWidth = 2;
     ctx.setLineDash([6, 6]);
     ctx.beginPath();
@@ -321,9 +382,65 @@
     ctx.setLineDash([]);
 
     ctx.fillStyle = COLORS.textMuted;
-    ctx.font = "600 12px system-ui, -apple-system, sans-serif";
+    ctx.font = "600 11px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText("START", sx, sy + 44);
+    ctx.restore();
+  }
+
+  function drawPlayer() {
+    const { x, y, radius, facingX, facingY, moving } = player;
+    const idlePulse = Math.sin(animTime * 4) * 0.5 + 0.5;
+    const breatheScale = 1 + (moving ? Math.sin(animTime * 14) * 0.04 : idlePulse * 0.05);
+    const angle = Math.atan2(facingY, facingX);
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Subtle pulsing ground halo for visibility & idle animation
+    const haloRadius = radius + 10 + idlePulse * 5;
+    ctx.strokeStyle = `rgba(0, 240, 255, ${0.22 + idlePulse * 0.25})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, haloRadius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Soft drop shadow
+    ctx.fillStyle = "rgba(2, 6, 18, 0.55)";
+    ctx.beginPath();
+    ctx.ellipse(2, 6, radius, radius * 0.85, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rotate character toward facing direction
+    ctx.rotate(angle);
+    ctx.scale(breatheScale, breatheScale);
+
+    // Suit shoulders / body
+    ctx.fillStyle = COLORS.playerSuit;
+    ctx.strokeStyle = COLORS.playerRim;
+    ctx.lineWidth = 2.5;
+    ctx.shadowColor = COLORS.cyan;
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing stealth visor pointing forward
+    ctx.fillStyle = COLORS.playerVisor;
+    ctx.shadowColor = COLORS.cyan;
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.roundRect(4, -7, 8, 14, 4);
+    ctx.fill();
+
+    // Core chest indicator
+    ctx.shadowBlur = 6;
+    ctx.fillStyle = "#e0f2fe";
+    ctx.beginPath();
+    ctx.arc(-3, 0, 3, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.restore();
   }
 
@@ -334,7 +451,55 @@
     drawStartMarker();
     drawWalls();
     drawEmitters();
+    drawPlayer();
   }
+
+  function gameLoop(timestamp) {
+    if (!lastTimestamp) lastTimestamp = timestamp;
+    const rawDt = (timestamp - lastTimestamp) / 1000;
+    const dt = Math.min(rawDt, 0.05); // clamp dt for stability
+    lastTimestamp = timestamp;
+    animTime += dt;
+
+    if (state.started) {
+      state.elapsedSeconds += dt;
+      const wholeSeconds = Math.floor(state.elapsedSeconds);
+      if (wholeSeconds !== lastDisplayedSecond) {
+        lastDisplayedSecond = wholeSeconds;
+        hudTimer.textContent = formatTime(state.elapsedSeconds);
+      }
+    }
+
+    updatePlayer(dt);
+    renderScene();
+    window.requestAnimationFrame(gameLoop);
+  }
+
+  window.addEventListener("keydown", (event) => {
+    if (
+      event.code === "ArrowUp" ||
+      event.code === "ArrowDown" ||
+      event.code === "ArrowLeft" ||
+      event.code === "ArrowRight"
+    ) {
+      event.preventDefault();
+    }
+
+    if (event.code === "KeyR") {
+      restartGame();
+      return;
+    }
+
+    keys.add(event.code);
+  });
+
+  window.addEventListener("keyup", (event) => {
+    keys.delete(event.code);
+  });
+
+  window.addEventListener("blur", () => {
+    keys.clear();
+  });
 
   startBtn.addEventListener("click", startGame);
   restartBtn.addEventListener("click", restartGame);
@@ -342,4 +507,5 @@
 
   updateHUD();
   resizeCanvas();
+  window.requestAnimationFrame(gameLoop);
 })();
