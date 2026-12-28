@@ -288,6 +288,27 @@
           warningProgress: 0,
           active: false,
         },
+        {
+          id: "l2-mover-1",
+          x: 630,
+          y: 260,
+          targetX: 630,
+          targetY: 460,
+          baseX: 630,
+          baseY: 260,
+          moveRangeX: 65,
+          moveRangeY: 0,
+          moveSpeed: 0.55,
+          pauseDuration: 0.9,
+          color: COLORS.magenta,
+          onDuration: 1,
+          offDuration: 0,
+          warningDuration: 0.75,
+          phaseOffset: 0,
+          state: "on",
+          warningProgress: 0,
+          active: true,
+        },
       ],
       switches: [],
       targets: [
@@ -546,6 +567,37 @@
     }
 
     for (const emitter of EMITTERS) {
+      // Optional moving laser barrier with predictable end pauses
+      if (emitter.moveRangeX || emitter.moveRangeY) {
+        const travelDur = Math.max(0.5, 2 / (emitter.moveSpeed || 0.6));
+        const pauseDur = emitter.pauseDuration || 0.8;
+        const halfCycle = travelDur + pauseDur;
+        const fullCycle = halfCycle * 2;
+        const t = (laserTime + (emitter.phaseOffset || 0)) % fullCycle;
+
+        let frac;
+        if (t < pauseDur) {
+          frac = -1;
+        } else if (t < halfCycle) {
+          const u = (t - pauseDur) / travelDur;
+          frac = -1 + 2 * (0.5 - 0.5 * Math.cos(Math.PI * u));
+        } else if (t < halfCycle + pauseDur) {
+          frac = 1;
+        } else {
+          const u = (t - halfCycle - pauseDur) / travelDur;
+          frac = 1 - 2 * (0.5 - 0.5 * Math.cos(Math.PI * u));
+        }
+
+        const dx = (emitter.moveRangeX || 0) * frac;
+        const dy = (emitter.moveRangeY || 0) * frac;
+        const lenX = emitter.targetX - emitter.x;
+        const lenY = emitter.targetY - emitter.y;
+        emitter.x = emitter.baseX + dx;
+        emitter.y = emitter.baseY + dy;
+        emitter.targetX = emitter.x + lenX;
+        emitter.targetY = emitter.y + lenY;
+      }
+
       if (isLaserDisabledBySwitch(emitter.id)) {
         const sw = SWITCHES.find((s) => s.linkedLaserId === emitter.id && s.activated);
         if (sw && sw.remaining <= 2.0) {
