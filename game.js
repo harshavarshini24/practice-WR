@@ -698,12 +698,12 @@
 
     switch (nextMode) {
       case GAME_STATES.TITLE:
-        state.status = "Press Start to enter the hall";
+        state.status = "Press Start Game to enter the hall";
         showOverlay(
           "STEALTH LAB PROTOCOL",
           "LASER HALL",
           "Evade the beams. Slip through the shadows. Reach the exit.",
-          "Start Mission"
+          "Start Game"
         );
         break;
 
@@ -724,15 +724,23 @@
 
       case GAME_STATES.LEVEL_COMPLETE: {
         const hasNextLevel = state.level < LEVEL_DEFS.length;
-        state.status = hasNextLevel
-          ? `Level ${state.level} complete — ready for Level ${state.level + 1}!`
-          : "All levels complete!";
-        showOverlay(
-          "SECTOR CLEARED",
-          `LEVEL ${state.level} COMPLETE`,
-          `Great run! Cleared in ${formatTime(state.elapsedSeconds)} with score ${state.score}.`,
-          hasNextLevel ? "Continue" : "Play Again"
-        );
+        if (hasNextLevel) {
+          state.status = `Level ${state.level} complete — ready for Level ${state.level + 1}!`;
+          showOverlay(
+            "SECTOR CLEARED",
+            `LEVEL ${state.level} COMPLETE`,
+            `Cleared in ${formatTime(state.elapsedSeconds)}. Current score: ${state.score}.`,
+            "Continue"
+          );
+        } else {
+          state.status = "Victory — all sectors cleared!";
+          showOverlay(
+            "FINAL VICTORY",
+            "MISSION COMPLETE",
+            `All 3 sectors cleared! Final score: ${state.score}.`,
+            "Play Again"
+          );
+        }
         break;
       }
 
