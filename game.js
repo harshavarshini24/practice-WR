@@ -188,7 +188,47 @@
     },
   ];
 
-  const SWITCHES = [];
+  const SWITCHES = [
+    {
+      id: "sw-top-1",
+      x: 390,
+      y: 290,
+      radius: 14,
+      interactRadius: 52,
+      linkedLaserId: "beam-top-1",
+      duration: 5.0,
+      remaining: 0,
+      cooldown: 0,
+      activated: false,
+      color: COLORS.cyan,
+    },
+    {
+      id: "sw-mid",
+      x: 680,
+      y: 480,
+      radius: 14,
+      interactRadius: 52,
+      linkedLaserId: "beam-mid",
+      duration: 4.5,
+      remaining: 0,
+      cooldown: 0,
+      activated: false,
+      color: COLORS.cyan,
+    },
+    {
+      id: "sw-top-2",
+      x: 950,
+      y: 360,
+      radius: 14,
+      interactRadius: 52,
+      linkedLaserId: "beam-top-2",
+      duration: 5.0,
+      remaining: 0,
+      cooldown: 0,
+      activated: false,
+      color: COLORS.cyan,
+    },
+  ];
 
   const EXIT = {
     x: WORLD_W - 116,
@@ -243,13 +283,28 @@
     return false;
   }
 
-  function findTriggeredSwitch(cx, cy, r) {
+  function findNearbySwitch(cx, cy, r) {
     for (const sw of SWITCHES) {
-      if (circleIntersectsCircle(cx, cy, r, sw.x, sw.y, sw.radius)) {
+      if (circleIntersectsCircle(cx, cy, r, sw.x, sw.y, sw.interactRadius)) {
         return sw;
       }
     }
     return null;
+  }
+
+  function activateNearbySwitch() {
+    if (state.mode !== GAME_STATES.PLAYING) return;
+    const sw = findNearbySwitch(player.x, player.y, player.radius);
+    if (!sw) return;
+
+    // Prevent accidental repeated activation while active or cooling down
+    if (sw.activated || sw.cooldown > 0) return;
+
+    sw.activated = true;
+    sw.remaining = sw.duration;
+    state.score += 100;
+    state.status = "Laser disabled — move fast!";
+    updateHUD();
   }
 
   function collidesWithActiveLaser(cx, cy, r) {
@@ -359,12 +414,47 @@
 
   let laserTime = 0;
 
+  function updateSwitches(dt) {
+    if (state.mode !== GAME_STATES.PLAYING) return;
+
+    for (const sw of SWITCHES) {
+      if (sw.activated) {
+        sw.remaining -= dt;
+        if (sw.remaining <= 0) {
+          sw.remaining = 0;
+          sw.activated = false;
+          sw.cooldown = 0.6; // brief debounce to prevent accidental re-trigger
+          state.status = "Linked laser re-engaging";
+          updateHUD();
+        }
+      } else if (sw.cooldown > 0) {
+        sw.cooldown = Math.max(0, sw.cooldown - dt);
+      }
+    }
+  }
+
+  function isLaserDisabledBySwitch(laserId) {
+    for (const sw of SWITCHES) {
+      if (sw.linkedLaserId === laserId && sw.activated && sw.remaining > 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function updateLasers(dt) {
     if (state.mode === GAME_STATES.PLAYING) {
       laserTime += dt;
     }
 
     for (const emitter of EMITTERS) {
+      if (isLaserDisabledBySwitch(emitter.id)) {
+        emitter.state = "off";
+        emitter.active = false;
+        emitter.warningProgress = 0;
+        continue;
+      }
+
       const cycleTotal = emitter.onDuration + emitter.offDuration;
       if (cycleTotal <= 0) {
         emitter.state = "on";
@@ -400,6 +490,8 @@
     resetPlayer();
     for (const sw of SWITCHES) {
       sw.activated = false;
+      sw.remaining = 0;
+      sw.cooldown = 0;
     }
     updateLasers(0);
   }
@@ -470,14 +562,6 @@
 
   function checkGameplayCollisions() {
     if (state.mode !== GAME_STATES.PLAYING) return;
-
-    const sw = findTriggeredSwitch(player.x, player.y, player.radius);
-    if (sw && !sw.activated) {
-      sw.activated = true;
-      state.score += 100;
-      state.status = "Switch activated";
-      updateHUD();
-    }
 
     if (collidesWithActiveLaser(player.x, player.y, player.radius - 2)) {
       setGameState(GAME_STATES.GAME_OVER);
@@ -797,12 +881,93 @@
     ctx.restore();
   }
 
+  function drawSwitches() {
+    ctx.save();
+
+    for (const sw of SWITCHES) {
+      const { x, y, radius, duration, remaining, activated, linkedLaserId, color } = sw;
+      const inRange =
+        state.mode === GAME_STATES.PLAYING &&
+        circleIntersectsCircle(player.x, player.y, player.radius, x, y, sw.interactRadius);
+
+      // Subtle dashed link line to the controlled laser emitter
+      const targetEmitter = EMITTERS.find((e) => e.id === linkedLaserId);
+      if (targetEmitter) {
+        ctx.strokeStyle = activated ? "rgba(0, 240, 255, 0.38)" : "rgba(148, 163, 184, 0.16)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(targetEmitter.x, targetEmitter.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Outer base plate
+      ctx.fillStyle = "#0b1933";
+      ctx.strokeStyle = activated ? color : inRange ? "#7dd3fc" : "rgba(148, 163, 184, 0.45)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner switch button
+      ctx.fillStyle = activated ? color : "#1e3a5f";
+      ctx.shadowColor = activated ? color : "transparent";
+      ctx.shadowBlur = activated ? 14 : 0;
+      ctx.beginPath();
+      ctx.arc(x, y, radius * 0.48, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // Countdown progress ring while active
+      if (activated && remaining > 0) {
+        const ratio = Math.max(0, Math.min(1, remaining / duration));
+        const startAngle = -Math.PI / 2;
+        const endAngle = startAngle + Math.PI * 2 * ratio;
+
+        ctx.strokeStyle = "rgba(0, 240, 255, 0.18)";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(x, y, radius + 8, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = color;
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 10;
+        ctx.lineWidth = 4;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.arc(x, y, radius + 8, startAngle, endAngle);
+        ctx.stroke();
+        ctx.lineCap = "butt";
+        ctx.shadowBlur = 0;
+
+        // Remaining seconds label
+        ctx.fillStyle = color;
+        ctx.font = "700 11px system-ui, -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(`${remaining.toFixed(1)}s`, x, y + radius + 24);
+      } else if (inRange && sw.cooldown <= 0) {
+        // Clear prompt when player is close enough to press E
+        ctx.fillStyle = color;
+        ctx.font = "700 11px system-ui, -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("[E] OFF", x, y - radius - 10);
+      }
+    }
+
+    ctx.restore();
+  }
+
   function renderScene() {
     drawBackground();
     drawGrid();
     drawExit();
     drawStartMarker();
     drawWalls();
+    drawSwitches();
     drawEmitters();
     drawPlayer();
   }
@@ -823,6 +988,7 @@
       }
     }
 
+    updateSwitches(dt);
     updateLasers(dt);
     updatePlayer(dt);
     checkGameplayCollisions();
@@ -847,6 +1013,11 @@
 
     if (event.code === "KeyP" || event.code === "Escape") {
       togglePause();
+      return;
+    }
+
+    if (event.code === "KeyE" && !event.repeat) {
+      activateNearbySwitch();
       return;
     }
 
