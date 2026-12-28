@@ -8,10 +8,26 @@
   const hudScore = document.getElementById("hud-score");
   const hudStatus = document.getElementById("hud-status");
   const startOverlay = document.getElementById("start-overlay");
+  const overlayKicker = document.getElementById("overlay-kicker");
+  const overlayTitle = document.getElementById("title-heading");
+  const overlaySubtitle = document.getElementById("overlay-subtitle");
   const startBtn = document.getElementById("start-btn");
   const restartBtn = document.getElementById("restart-btn");
 
-  if (!canvas || !hudLevel || !hudObjective || !hudTimer || !hudScore || !hudStatus || !startOverlay || !startBtn || !restartBtn) {
+  if (
+    !canvas ||
+    !hudLevel ||
+    !hudObjective ||
+    !hudTimer ||
+    !hudScore ||
+    !hudStatus ||
+    !startOverlay ||
+    !overlayKicker ||
+    !overlayTitle ||
+    !overlaySubtitle ||
+    !startBtn ||
+    !restartBtn
+  ) {
     console.error("One or more required Laser Hall UI elements are missing.");
     return;
   }
@@ -26,6 +42,14 @@
   const WORLD_W = 1280;
   const WORLD_H = 720;
   const GRID_SIZE = 40;
+
+  const GAME_STATES = Object.freeze({
+    TITLE: "title",
+    PLAYING: "playing",
+    PAUSED: "paused",
+    LEVEL_COMPLETE: "level_complete",
+    GAME_OVER: "game_over",
+  });
 
   const COLORS = {
     bgDark: "#060d1f",
@@ -58,12 +82,12 @@
   };
 
   const state = {
+    mode: GAME_STATES.TITLE,
     level: 1,
     objective: "Reach the Exit",
     elapsedSeconds: 0,
     score: 0,
     status: "Press Start to enter the hall",
-    started: false,
   };
 
   const keys = new Set();
@@ -87,12 +111,14 @@
   ];
 
   const EMITTERS = [
-    { x: 276, y: 120, targetX: 520, targetY: 120, color: COLORS.magenta },
-    { x: 276, y: 560, targetX: 520, targetY: 560, color: COLORS.magenta },
-    { x: 560, y: 360, targetX: 800, targetY: 360, color: COLORS.cyan },
-    { x: 836, y: 180, targetX: 1080, targetY: 180, color: COLORS.magenta },
-    { x: 836, y: 540, targetX: 1080, targetY: 540, color: COLORS.cyan },
+    { id: "beam-top-1", x: 276, y: 120, targetX: 520, targetY: 120, color: COLORS.magenta, active: true },
+    { id: "beam-bot-1", x: 276, y: 560, targetX: 520, targetY: 560, color: COLORS.magenta, active: true },
+    { id: "beam-mid", x: 560, y: 360, targetX: 800, targetY: 360, color: COLORS.cyan, active: true },
+    { id: "beam-top-2", x: 836, y: 180, targetX: 1080, targetY: 180, color: COLORS.magenta, active: true },
+    { id: "beam-bot-2", x: 836, y: 540, targetX: 1080, targetY: 540, color: COLORS.cyan, active: true },
   ];
+
+  const SWITCHES = [];
 
   const EXIT = {
     x: WORLD_W - 116,
@@ -100,6 +126,79 @@
     w: 80,
     h: 140,
   };
+
+  // ---------------------------------------------------------------------------
+  // Collision helpers (decoupled from rendering)
+  // ---------------------------------------------------------------------------
+
+  function circleIntersectsRect(cx, cy, r, rect) {
+    const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
+    const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.h));
+    const dx = cx - closestX;
+    const dy = cy - closestY;
+    return dx * dx + dy * dy < r * r;
+  }
+
+  function circleIntersectsCircle(x1, y1, r1, x2, y2, r2) {
+    const dx = x1 - x2;
+    const dy = y1 - y2;
+    const radiusSum = r1 + r2;
+    return dx * dx + dy * dy <= radiusSum * radiusSum;
+  }
+
+  function circleIntersectsSegment(cx, cy, r, x1, y1, x2, y2) {
+    const segX = x2 - x1;
+    const segY = y2 - y1;
+    const segLenSq = segX * segX + segY * segY;
+
+    let t = 0;
+    if (segLenSq > 0) {
+      t = ((cx - x1) * segX + (cy - y1) * segY) / segLenSq;
+      t = Math.max(0, Math.min(1, t));
+    }
+
+    const closestX = x1 + t * segX;
+    const closestY = y1 + t * segY;
+    const dx = cx - closestX;
+    const dy = cy - closestY;
+    return dx * dx + dy * dy <= r * r;
+  }
+
+  function collidesWithAnyWall(cx, cy, r) {
+    for (const wall of WALLS) {
+      if (circleIntersectsRect(cx, cy, r, wall)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function findTriggeredSwitch(cx, cy, r) {
+    for (const sw of SWITCHES) {
+      if (circleIntersectsCircle(cx, cy, r, sw.x, sw.y, sw.radius)) {
+        return sw;
+      }
+    }
+    return null;
+  }
+
+  function collidesWithActiveLaser(cx, cy, r) {
+    for (const emitter of EMITTERS) {
+      if (!emitter.active) continue;
+      if (circleIntersectsSegment(cx, cy, r, emitter.x, emitter.y, emitter.targetX, emitter.targetY)) {
+        return emitter;
+      }
+    }
+    return null;
+  }
+
+  function isPlayerAtExit(cx, cy, r) {
+    return circleIntersectsRect(cx, cy, r, EXIT);
+  }
+
+  // ---------------------------------------------------------------------------
+  // State management & HUD
+  // ---------------------------------------------------------------------------
 
   function formatTime(totalSeconds) {
     const mins = Math.floor(totalSeconds / 60);
@@ -115,6 +214,71 @@
     hudStatus.textContent = state.status;
   }
 
+  function showOverlay(kicker, title, subtitle, buttonLabel) {
+    overlayKicker.textContent = kicker;
+    overlayTitle.textContent = title;
+    overlaySubtitle.textContent = subtitle;
+    startBtn.textContent = buttonLabel;
+    startOverlay.classList.remove("hidden");
+  }
+
+  function hideOverlay() {
+    startOverlay.classList.add("hidden");
+  }
+
+  function setGameState(nextMode) {
+    state.mode = nextMode;
+
+    switch (nextMode) {
+      case GAME_STATES.TITLE:
+        state.status = "Press Start to enter the hall";
+        showOverlay(
+          "STEALTH LAB PROTOCOL",
+          "LASER HALL",
+          "Evade the beams. Slip through the shadows. Reach the exit.",
+          "Start Mission"
+        );
+        break;
+
+      case GAME_STATES.PLAYING:
+        state.status = "Infiltration active — move to the exit";
+        hideOverlay();
+        break;
+
+      case GAME_STATES.PAUSED:
+        state.status = "Paused";
+        showOverlay(
+          "SYSTEM STANDBY",
+          "PAUSED",
+          "Press P, Esc, or Resume to continue the infiltration.",
+          "Resume"
+        );
+        break;
+
+      case GAME_STATES.LEVEL_COMPLETE:
+        state.status = "Exit reached — sector clear!";
+        showOverlay(
+          "SECTOR CLEARED",
+          "LEVEL COMPLETE",
+          `Cleared in ${formatTime(state.elapsedSeconds)}. Score: ${state.score}.`,
+          "Play Again"
+        );
+        break;
+
+      case GAME_STATES.GAME_OVER:
+        state.status = "Laser tripped — mission failed";
+        showOverlay(
+          "SECURITY BREACH",
+          "GAME OVER",
+          "You crossed an active laser beam. Try again from the start.",
+          "Try Again"
+        );
+        break;
+    }
+
+    updateHUD();
+  }
+
   function resetPlayer() {
     player.x = PLAYER_START.x;
     player.y = PLAYER_START.y;
@@ -123,46 +287,48 @@
     player.moving = false;
   }
 
-  function startGame() {
-    state.started = true;
-    state.elapsedSeconds = 0;
-    lastDisplayedSecond = 0;
-    state.status = "Infiltration active — move to the exit";
-    resetPlayer();
-    startOverlay.classList.add("hidden");
-    updateHUD();
-  }
-
-  function restartGame() {
+  function resetRun() {
     state.elapsedSeconds = 0;
     lastDisplayedSecond = 0;
     state.score = 0;
     resetPlayer();
-    state.status = state.started
-      ? "Level reset — ready"
-      : "Press Start to enter the hall";
-    updateHUD();
-  }
-
-  function circleIntersectsRect(cx, cy, r, rect) {
-    const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
-    const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.h));
-    const dx = cx - closestX;
-    const dy = cy - closestY;
-    return dx * dx + dy * dy < r * r;
-  }
-
-  function collidesWithAnyWall(cx, cy, r) {
-    for (const wall of WALLS) {
-      if (circleIntersectsRect(cx, cy, r, wall)) {
-        return true;
-      }
+    for (const emitter of EMITTERS) {
+      emitter.active = true;
     }
-    return false;
+    for (const sw of SWITCHES) {
+      sw.activated = false;
+    }
   }
+
+  function startGame() {
+    resetRun();
+    setGameState(GAME_STATES.PLAYING);
+  }
+
+  function restartGame() {
+    if (state.mode === GAME_STATES.TITLE) {
+      resetRun();
+      updateHUD();
+      return;
+    }
+    resetRun();
+    setGameState(GAME_STATES.PLAYING);
+  }
+
+  function togglePause() {
+    if (state.mode === GAME_STATES.PLAYING) {
+      setGameState(GAME_STATES.PAUSED);
+    } else if (state.mode === GAME_STATES.PAUSED) {
+      setGameState(GAME_STATES.PLAYING);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Gameplay update
+  // ---------------------------------------------------------------------------
 
   function updatePlayer(dt) {
-    if (!state.started) {
+    if (state.mode !== GAME_STATES.PLAYING) {
       player.moving = false;
       return;
     }
@@ -197,6 +363,33 @@
       player.moving = false;
     }
   }
+
+  function checkGameplayCollisions() {
+    if (state.mode !== GAME_STATES.PLAYING) return;
+
+    const sw = findTriggeredSwitch(player.x, player.y, player.radius);
+    if (sw && !sw.activated) {
+      sw.activated = true;
+      state.score += 100;
+      state.status = "Switch activated";
+      updateHUD();
+    }
+
+    if (collidesWithActiveLaser(player.x, player.y, player.radius - 2)) {
+      setGameState(GAME_STATES.GAME_OVER);
+      return;
+    }
+
+    if (isPlayerAtExit(player.x, player.y, player.radius)) {
+      const timeBonus = Math.max(100, Math.round(500 - state.elapsedSeconds * 10));
+      state.score += timeBonus;
+      setGameState(GAME_STATES.LEVEL_COMPLETE);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rendering
+  // ---------------------------------------------------------------------------
 
   function resizeCanvas() {
     const rect = canvas.getBoundingClientRect();
@@ -322,26 +515,28 @@
     ctx.save();
 
     for (const emitter of EMITTERS) {
-      const { x, y, targetX, targetY, color } = emitter;
+      const { x, y, targetX, targetY, color, active } = emitter;
 
-      ctx.strokeStyle = color;
-      ctx.globalAlpha = 0.28;
-      ctx.lineWidth = 10;
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 18;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(targetX, targetY);
-      ctx.stroke();
+      if (active) {
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = 0.28;
+        ctx.lineWidth = 10;
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 18;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(targetX, targetY);
+        ctx.stroke();
 
-      ctx.globalAlpha = 0.95;
-      ctx.lineWidth = 2.5;
-      ctx.shadowBlur = 10;
-      ctx.strokeStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(targetX, targetY);
-      ctx.stroke();
+        ctx.globalAlpha = 0.95;
+        ctx.lineWidth = 2.5;
+        ctx.shadowBlur = 10;
+        ctx.strokeStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(targetX, targetY);
+        ctx.stroke();
+      }
 
       ctx.globalAlpha = 1;
       ctx.shadowBlur = 0;
@@ -353,16 +548,18 @@
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = color;
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 14;
+      ctx.fillStyle = active ? color : "#334155";
+      ctx.shadowColor = active ? color : "transparent";
+      ctx.shadowBlur = active ? 14 : 0;
       ctx.beginPath();
       ctx.arc(x, y, 4.5, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.beginPath();
-      ctx.arc(targetX, targetY, 3.5, 0, Math.PI * 2);
-      ctx.fill();
+      if (active) {
+        ctx.beginPath();
+        ctx.arc(targetX, targetY, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     ctx.restore();
@@ -397,7 +594,6 @@
     ctx.save();
     ctx.translate(x, y);
 
-    // Subtle pulsing ground halo for visibility & idle animation
     const haloRadius = radius + 10 + idlePulse * 5;
     ctx.strokeStyle = `rgba(0, 240, 255, ${0.22 + idlePulse * 0.25})`;
     ctx.lineWidth = 2;
@@ -405,17 +601,14 @@
     ctx.arc(0, 0, haloRadius, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Soft drop shadow
     ctx.fillStyle = "rgba(2, 6, 18, 0.55)";
     ctx.beginPath();
     ctx.ellipse(2, 6, radius, radius * 0.85, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Rotate character toward facing direction
     ctx.rotate(angle);
     ctx.scale(breatheScale, breatheScale);
 
-    // Suit shoulders / body
     ctx.fillStyle = COLORS.playerSuit;
     ctx.strokeStyle = COLORS.playerRim;
     ctx.lineWidth = 2.5;
@@ -426,7 +619,6 @@
     ctx.fill();
     ctx.stroke();
 
-    // Glowing stealth visor pointing forward
     ctx.fillStyle = COLORS.playerVisor;
     ctx.shadowColor = COLORS.cyan;
     ctx.shadowBlur = 12;
@@ -434,7 +626,6 @@
     ctx.roundRect(4, -7, 8, 14, 4);
     ctx.fill();
 
-    // Core chest indicator
     ctx.shadowBlur = 6;
     ctx.fillStyle = "#e0f2fe";
     ctx.beginPath();
@@ -457,11 +648,11 @@
   function gameLoop(timestamp) {
     if (!lastTimestamp) lastTimestamp = timestamp;
     const rawDt = (timestamp - lastTimestamp) / 1000;
-    const dt = Math.min(rawDt, 0.05); // clamp dt for stability
+    const dt = Math.min(rawDt, 0.05);
     lastTimestamp = timestamp;
     animTime += dt;
 
-    if (state.started) {
+    if (state.mode === GAME_STATES.PLAYING) {
       state.elapsedSeconds += dt;
       const wholeSeconds = Math.floor(state.elapsedSeconds);
       if (wholeSeconds !== lastDisplayedSecond) {
@@ -471,6 +662,7 @@
     }
 
     updatePlayer(dt);
+    checkGameplayCollisions();
     renderScene();
     window.requestAnimationFrame(gameLoop);
   }
@@ -490,6 +682,11 @@
       return;
     }
 
+    if (event.code === "KeyP" || event.code === "Escape") {
+      togglePause();
+      return;
+    }
+
     keys.add(event.code);
   });
 
@@ -501,11 +698,18 @@
     keys.clear();
   });
 
-  startBtn.addEventListener("click", startGame);
+  startBtn.addEventListener("click", () => {
+    if (state.mode === GAME_STATES.PAUSED) {
+      setGameState(GAME_STATES.PLAYING);
+    } else {
+      startGame();
+    }
+  });
+
   restartBtn.addEventListener("click", restartGame);
   window.addEventListener("resize", resizeCanvas);
 
-  updateHUD();
+  setGameState(GAME_STATES.TITLE);
   resizeCanvas();
   window.requestAnimationFrame(gameLoop);
 })();
