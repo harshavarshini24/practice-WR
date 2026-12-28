@@ -12,6 +12,7 @@
   const overlayTitle = document.getElementById("title-heading");
   const overlaySubtitle = document.getElementById("overlay-subtitle");
   const startBtn = document.getElementById("start-btn");
+  const muteBtn = document.getElementById("mute-btn");
   const restartBtn = document.getElementById("restart-btn");
   const tutorialBanner = document.getElementById("tutorial-banner");
   const tutorialStepLabel = document.getElementById("tutorial-step-label");
@@ -210,6 +211,88 @@
         tutorial.stepIndex = 1;
         updateTutorialUI();
       }
+    }
+  }
+
+  // Optional browser-safe Web Audio sound effects
+  let audioCtx = null;
+  let isMuted = false;
+
+  function ensureAudio() {
+    if (isMuted) return null;
+    try {
+      const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextCtor) return null;
+      if (!audioCtx) {
+        audioCtx = new AudioContextCtor();
+      }
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    } catch {
+      return null;
+    }
+  }
+
+  function playTone(freq, duration, type = "sine", volume = 0.08, delay = 0) {
+    const ctxAudio = ensureAudio();
+    if (!ctxAudio) return;
+    try {
+      const now = ctxAudio.currentTime + delay;
+      const osc = ctxAudio.createOscillator();
+      const gain = ctxAudio.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      osc.connect(gain);
+      gain.connect(ctxAudio.destination);
+      osc.start(now);
+      osc.stop(now + duration);
+    } catch {
+      // Audio failure must never interrupt gameplay
+    }
+  }
+
+  function playSound(kind) {
+    if (isMuted) return;
+    switch (kind) {
+      case "switch":
+        playTone(520, 0.09, "triangle", 0.08);
+        playTone(740, 0.12, "triangle", 0.07, 0.06);
+        break;
+      case "node":
+        playTone(620, 0.1, "sine", 0.08);
+        playTone(930, 0.16, "sine", 0.07, 0.07);
+        break;
+      case "unlock":
+        playTone(440, 0.12, "sine", 0.07);
+        playTone(660, 0.14, "sine", 0.07, 0.08);
+        playTone(880, 0.2, "sine", 0.08, 0.16);
+        break;
+      case "complete":
+        playTone(523, 0.12, "triangle", 0.08);
+        playTone(659, 0.12, "triangle", 0.08, 0.1);
+        playTone(784, 0.14, "triangle", 0.08, 0.2);
+        playTone(1046, 0.28, "triangle", 0.09, 0.3);
+        break;
+      case "hit":
+        playTone(170, 0.24, "sawtooth", 0.08);
+        playTone(120, 0.28, "sawtooth", 0.07, 0.08);
+        break;
+    }
+  }
+
+  function toggleMute() {
+    isMuted = !isMuted;
+    if (muteBtn) {
+      muteBtn.setAttribute("aria-pressed", String(isMuted));
+      muteBtn.textContent = isMuted ? "🔇 Muted" : "🔊 SFX";
+    }
+    if (!isMuted) {
+      ensureAudio();
+      playTone(660, 0.08, "sine", 0.05);
     }
   }
 
@@ -637,6 +720,7 @@
     sw.pressPop = 1;
     spawnRing(sw.x, sw.y, COLORS.cyan, sw.radius, sw.interactRadius, 0.4);
     spawnBurst(sw.x, sw.y, COLORS.cyan, 10);
+    playSound("switch");
     state.score += 100;
     state.status = "Laser disabled — move fast!";
     updateHUD();
@@ -996,14 +1080,17 @@
         if (areAllTargetsCollected()) {
           state.status = "All nodes secured — Exit unlocked!";
           spawnRing(EXIT.x + EXIT.w / 2, EXIT.y + EXIT.h / 2, COLORS.cyan, 20, 120, 0.6);
+          playSound("unlock");
         } else {
           state.status = `${target.label} secured!`;
+          playSound("node");
         }
         updateHUD();
       }
     }
 
     if (collidesWithActiveLaser(player.x, player.y, player.radius - 4)) {
+      playSound("hit");
       setGameState(GAME_STATES.GAME_OVER);
       return;
     }
@@ -1020,6 +1107,7 @@
       spawnBurst(EXIT.x + EXIT.w / 2, EXIT.y + EXIT.h / 2, COLORS.cyan, 24);
       spawnBurst(EXIT.x + EXIT.w / 2, EXIT.y + EXIT.h / 2, "#ffffff", 10);
       spawnRing(EXIT.x + EXIT.w / 2, EXIT.y + EXIT.h / 2, COLORS.cyan, 24, 140, 0.65);
+      playSound("complete");
       setGameState(GAME_STATES.LEVEL_COMPLETE);
     }
   }
@@ -1607,6 +1695,10 @@
 
   if (skipTutorialBtn) {
     skipTutorialBtn.addEventListener("click", skipTutorial);
+  }
+
+  if (muteBtn) {
+    muteBtn.addEventListener("click", toggleMute);
   }
 
   restartBtn.addEventListener("click", restartGame);

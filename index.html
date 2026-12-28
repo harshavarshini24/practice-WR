@@ -21,7 +21,7 @@
       </div>
 
       <div class="hud-group hud-center">
-        <span id="hud-status" class="hud-status">Press Start to enter the hall</span>
+        <span id="hud-status" class="hud-status" role="status" aria-live="polite">Press Start Game to enter the hall</span>
       </div>
 
       <div class="hud-group">
@@ -33,8 +33,11 @@
           <span class="hud-label">SCORE</span>
           <span id="hud-score" class="hud-value">0000</span>
         </div>
+        <button id="mute-btn" type="button" class="btn-mute" aria-label="Toggle sound" aria-pressed="false">
+          🔊 SFX
+        </button>
         <button id="restart-btn" type="button" class="btn-restart" aria-label="Restart level">
-          Restart
+          ↻ Restart
         </button>
       </div>
     </header>
